@@ -16,7 +16,10 @@ import { app, BrowserWindow, ipcMain, safeStorage, session, systemPreferences } 
 const MOCK = process.argv.includes('--mock');
 const MOCK_RATE = Number(process.env.FIVE_BREATHS_MOCK_RATE) > 0 ? Number(process.env.FIVE_BREATHS_MOCK_RATE) : 10;
 
-if (MOCK) {
+// --test-camera (real mode only, for the real-SDK test): use the same synthetic camera
+// so the real SDK can be exercised on frames that contain no person.
+const TEST_CAMERA = !MOCK && process.argv.includes('--test-camera');
+if (MOCK || TEST_CAMERA) {
   // Chromium's synthetic camera: a moving test pattern, never footage of a person.
   app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 }
@@ -121,7 +124,7 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('fb:consent', async (_e, agreed: unknown) => {
     consentGiven = agreed === true;
-    if (consentGiven && !MOCK && process.platform === 'darwin') {
+    if (consentGiven && !MOCK && !TEST_CAMERA && process.platform === 'darwin') {
       // macOS asks for camera access here, only after the in-app consent.
       return systemPreferences.askForMediaAccess('camera');
     }

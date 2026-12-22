@@ -52,7 +52,7 @@
       <ul class="consent">
         <li>Five Breaths watches the small rise and fall of your chest through the camera to count breaths, and shows pulse and breathing rate as rough live numbers.</li>
         <li>Camera frames and readings stay in this app's memory while the hold runs. Nothing is saved to disk, and everything is dropped when you stop.</li>
-        <li id="consent-network">Frames are processed by the SmartSpectra SDK on this computer. The SDK checks your API key with Presage's service; its optional telemetry is switched off.</li>
+        <li id="consent-network">Frames are handed to Presage's SmartSpectra SDK, which runs inside this app and checks your API key with Presage's online service. Its optional telemetry is switched off. Presage's docs do not say whether any measurement data leaves this computer beyond that.</li>
         <li>The camera turns off when the hold ends or you press Stop.</li>
       </ul>
       <div class="row">

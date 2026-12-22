@@ -194,7 +194,14 @@ async function beginSession(): Promise<void> {
   $('side').textContent = sideLabel(s);
   if (MOCK) (window as any).fiveBreathsMock = source as MockSource;
 
+  // Event log for diagnosis: status codes and counts only, never reading values.
+  let packets = 0;
+  const log = (...a: unknown[]) => console.info('[five-breaths]', ...a);
+  source.on('processingStatus', (st) => log('processingStatus', st));
+  // (the SDK keeps one listener per event, so logging lives inside the handlers below)
+
   source.on('validationStatus', (code) => {
+    if (code !== s.code) log('validationStatus', code);
     if (code !== OK && s.code === OK) s.counter.reset(); // drop any half-seen breath
     if (code === OK && s.code !== OK) s.okSince = Math.max(performance.now() / 1000, s.okSince ?? 0);
     if (code !== OK) s.okSince = null;
@@ -203,6 +210,7 @@ async function beginSession(): Promise<void> {
   });
   source.on('metrics', (buf) => {
     if (s.ended) return;
+    if (++packets % 50 === 1) log('metrics packets', packets, 'count', s.count);
     const m = decodeMetrics(buf) as any;
     const pulse = m.cardio?.pulseRate?.at?.(-1);
     if (pulse?.value > 0) $('pulse').textContent = Math.round(pulse.value).toString();
@@ -219,6 +227,7 @@ async function beginSession(): Promise<void> {
     if (s.settled) for (let i = 0; i < n && !s.ended && s.side <= sides; i++) onBreath(s);
   });
   source.on('error', (code, message, retryable) => {
+    log('error', code, message, 'retryable', retryable);
     if (s.ended) return;
     if (!retryable) void endSession('Stopped.', `The SDK reported an error (${code}): ${message}. Camera off.`);
     else setStatus(`Paused: ${message}`, 'waiting');

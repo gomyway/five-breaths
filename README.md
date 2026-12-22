@@ -84,7 +84,7 @@ Mock mode is a separate start command for trying the app, demos and tests.
 
 | What | Where it goes |
 | --- | --- |
-| Camera frames | Captured in the app window and passed in memory to the SmartSpectra runtime in the app's main process. Never saved. |
+| Camera frames | Captured in the app window and passed in memory to the SmartSpectra SDK's native runtime in the app's main process. Never saved by this app. |
 | Readings (trace, pulse, breathing rate) | In memory, for the current hold only. Never saved, never sent anywhere by this app. |
 | Breath count | On screen only. |
 | API key | From `SMARTSPECTRA_API_KEY`, or encrypted with `safeStorage` on disk if you paste it. |
@@ -96,12 +96,17 @@ Mock mode is a separate start command for trying the app, demos and tests.
 - On macOS the system camera prompt appears after the in-app consent, never before.
 - **Stop**, finishing the hold, or closing the window stops every camera track.
 
-What the SDK docs say:
+What the SDK docs say (each point is from the named page):
 
+- [Node.js and Electron SDK](https://smartspectra.presagetech.com/docs/nodejs):
+  the SDK is a native runtime loaded into the app's process from npm; in
+  Electron the renderer ships each camera frame to the main process over a
+  private MessagePort.
 - [SDK Telemetry & Privacy](https://smartspectra.presagetech.com/docs/telemetry-and-privacy):
   telemetry defaults to on; with `enableTelemetry` false "the SDK starts no
   telemetry session and transmits nothing", and telemetry never attaches raw
-  frames or measured physiological values.
+  frames or measured physiological values. When telemetry is on, its reports
+  have no automatic expiry. This app turns it off and runs no readiness check.
 - [Headless testing](https://github.com/Presage-Security/SmartSpectra/blob/main/nodejs/docs/headless-testing-in-ci.md):
   there is no offline mode; a measurement authenticates against the
   SmartSpectra service, so the app needs a network connection in real mode.
@@ -111,6 +116,10 @@ What the SDK docs say:
 
 Where the docs are silent (as far as I could find), so this app makes no claim:
 
+- Whether measurement is done wholly on this computer. The docs describe a
+  local native runtime, and say telemetry never carries frames or vitals, but
+  they don't say whether the measurement itself sends any frame-derived data
+  to Presage's servers.
 - What exactly the SDK's authentication and "other server requests" contain
   during a measurement, and how long Presage keeps them. The Telemetry &
   Privacy page says telemetry uses "the same authenticated, TLS-pinned channel
@@ -140,7 +149,14 @@ breath counter. The e2e test checks:
   count with its reason, recovery, the side switch, the finish;
 - **Stop** ends the stream (the video track is `ended`, the preview is cleared).
 
-A second test starts the real mode with no key: the SDK's native bridge loads,
+With `SMARTSPECTRA_API_KEY` set, `tests/real-sdk.e2e.spec.ts` also runs the
+real app and the real SDK on Chromium's test-pattern camera (frames with no
+person; `--test-camera`): it checks the SDK starts and authenticates, that no
+reading appears and the count stays at 0, and that Stop turns the camera off.
+It writes `test-results/real-sdk-run.log` (status codes and counts only, never
+the key). Without a key it is skipped.
+
+Another test starts the real mode with no key: the SDK's native bridge loads,
 the first-run key field appears, and a saved key is never stored as plain text.
 
 On Linux run it under a virtual display: `xvfb-run -a npm test`.
