@@ -34,3 +34,26 @@ test('reset drops a half-seen breath', () => {
   const later = s.slice(300).map((x) => ({ ...x }));
   expect(c.push(later)).toBeLessThanOrEqual(2);
 });
+
+test('copes with baseline drift, changing depth and an irregular pace', () => {
+  let r = 7;
+  const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  for (const rate of [6, 10, 15]) {
+    const c = new BreathCounter();
+    let phase = 0;
+    let inst = rate;
+    const samples = [];
+    for (let i = 0; i < 60 * 30; i++) {
+      const t = i / 30;
+      if (i % 30 === 0) inst = rate * (1 + 0.5 * (rnd() - 0.5));
+      phase += (2 * Math.PI * inst) / 60 / 30;
+      const depth = 1 + 0.6 * Math.sin(t / 7);
+      samples.push({ t, v: depth * Math.sin(phase) + 3 * Math.sin(t / 20) + 0.4 * (rnd() - 0.5) });
+    }
+    const truth = Math.floor(phase / (2 * Math.PI));
+    const n = c.push(samples);
+    // the first breath only arms the counter (the app's settle phase), never over-counts
+    expect(n, `rate ${rate}: truth ${truth}, counted ${n}`).toBeGreaterThanOrEqual(truth - 1);
+    expect(n).toBeLessThanOrEqual(truth);
+  }
+});
