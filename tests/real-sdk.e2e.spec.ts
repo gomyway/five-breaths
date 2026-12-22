@@ -42,7 +42,7 @@ test('real SDK on a person-free camera: authenticates, no reading, count stays a
 
     for (let i = 0; i < 6; i++) {
       await page.waitForTimeout(5_000);
-      note(`t+${(i + 1) * 5}s screen=${await page.locator('body').getAttribute('data-screen')} count=${await page.locator('body').getAttribute('data-count')} status="${await page.locator('#status').textContent()}" pulse=${await page.locator('#pulse').textContent()} rate=${await page.locator('#rate').textContent()}`);
+      note(`t+${(i + 1) * 5}s screen=${await page.locator('body').getAttribute('data-screen')} count=${await page.locator('body').getAttribute('data-count')} status="${await page.locator('#status').textContent()}" gate=${await page.locator("body").getAttribute("data-gate")}`);
     }
     const text = lines.join('\n');
     expect(text).toContain('processingStatus 3'); // kRunning: loaded and authenticated

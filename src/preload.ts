@@ -10,6 +10,7 @@ const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`
 contextBridge.exposeInMainWorld('fiveBreaths', {
   mode: arg('five-breaths-mode') === 'mock' ? 'mock' : 'real',
   mockRate: Number(arg('five-breaths-mock-rate')) || 10,
+  warmupSeconds: Number(arg('five-breaths-warmup')) >= 0 && arg('five-breaths-warmup') !== '' ? Number(arg('five-breaths-warmup')) : 30,
   config: () => ipcRenderer.invoke('fb:config'),
   getKey: () => ipcRenderer.invoke('fb:get-key'),
   saveKey: (key: string) => ipcRenderer.invoke('fb:save-key', key),

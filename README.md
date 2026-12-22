@@ -1,15 +1,21 @@
 # Five Breaths
 
-A hands-free hold timer that counts in your own breaths, not seconds.
+A hands-free hold timer that counts the breaths you actually take.
 
 Pick a hold (say, five breaths each side), agree to the camera, settle in, and
-the ring advances one step for each real breath the camera sees. A soft chime
-marks the last one. If the reading drops out (too dark, too much movement, no
-face in view) the count waits and tells you why. Pulse and breathing rate are
-shown small, as rough live numbers.
+the ring advances one step for each breath the camera sees. A soft chime marks
+the last one. If the reading drops out (too dark, too much movement, a sudden
+shoulder turn, no reading at all) the count waits and tells you why.
 
-Built with Electron, TypeScript and the
-[SmartSpectra Node.js SDK](https://smartspectra.presagetech.com/docs/nodejs)
+It is for **seated or standing holds facing the camera**, with your shoulders
+and upper chest in view: a seated twist, a neck or shoulder stretch, a standing
+side bend. Lying down or turning away from the camera will not work.
+
+Other hold timers count in seconds, and at least one app counts breaths at a
+preset pace (a breath every few seconds). Five Breaths counts the breaths you
+actually take, so a slow, relaxed breath simply takes longer.
+
+Built with Electron, TypeScript and Presage's SmartSpectra Node.js SDK
 (`@smartspectra/node-sdk`).
 
 > For relaxation and stretching only. Five Breaths is not a medical device and
@@ -23,7 +29,7 @@ You need [Node.js](https://nodejs.org) 20 or newer and git. Paste this into Term
 git clone https://github.com/gomyway/five-breaths.git && cd five-breaths && npm install && npm run mock
 ```
 
-That opens the app in **mock mode** (no account or key needed). `npm install`
+That opens the app in **mock mode** (no account or key needed, and the SDK is not loaded). `npm install`
 downloads Electron and the SDK's native runtimes for every platform, so the
 first run takes a few minutes.
 
@@ -45,21 +51,31 @@ Also works on Linux x64 (glibc 2.35+, e.g. Ubuntu 22.04+) with the same commands
 ## How it works
 
 1. **Pick a hold:** 3, 5, 8 or 10 breaths, once or each side.
-2. **Consent:** a plain screen says what the camera is for. Nothing asks for the
-   camera before you press **Allow camera**; **Not now** goes back with the
-   camera untouched.
-3. **Settle:** the app waits for about three seconds of steady signal.
-4. **Count:** each breath is one rise and fall of the SDK's chest-breathing
-   trace (`breathing.upperTrace`). The app counts a breath at the top of each
-   inhale, using its own small peak detector
-   ([`src/renderer/breath-counter.ts`](src/renderer/breath-counter.ts)) that
-   adapts to the trace's recent range.
-5. **Waits, and says why:** the count only moves while the SDK reports
-   `ValidationCode.kOk`. Any other code (no face, too dark, too bright, too much
-   movement, …) pauses it with a plain reason, and the half-seen breath is
-   dropped rather than guessed.
-6. **Finish:** a soft chime on the last breath (a short one between sides), and
-   the camera turns off. **Stop** ends the stream at any time.
+2. **Consent:** before any camera request, a screen says what the app does and
+   what Presage says its SDK sends (see [Data and privacy](#data-and-privacy)).
+   **Not now** goes back with the camera untouched.
+3. **Warm up (30 s):** Presage's
+   [measurement-quality guide](https://presagetech.com/docs/smartspectra-sdk/measurement-quality) says the breathing
+   waveforms need a 30-second analysis window before they are meaningful, so
+   nothing counts in the first 30 seconds of trace. The screen shows the
+   countdown.
+4. **Count:** the app asks the SDK for one metric, `MetricType.CHEST_BREATHING`,
+   and reads the chest trace (`breathing.upperTrace`). It counts a breath at
+   the top of each inhale with its own small peak detector
+   ([`breath-counter.ts`](src/renderer/breath-counter.ts)) that adapts to the
+   trace's recent range. It does not use the per-sample `stable` flag.
+5. **Waits, and says why** ([`hold-gate.ts`](src/renderer/hold-gate.ts)):
+   the count pauses on any SDK validation status other than `kOk` (no face,
+   too dark, too much movement, …), when no trace samples arrive for 1 second,
+   and when the trace jumps far more than a breath does (2.5 times the recent
+   breath range within 0.3 s, as when you turn your shoulders or lean in). A
+   breath is only released 0.5 s after it is seen, so the start of a jump is
+   never counted as an exhale. When the signal returns, the app skips about
+   3 seconds before counting again, so a half-seen breath is dropped rather
+   than guessed.
+6. **Finish:** a soft chime on the last breath (a short one between sides,
+   then a 5-second pause to switch), and the camera turns off. **Stop** ends
+   the stream at any time.
 
 ## Mock mode
 
@@ -68,68 +84,70 @@ npm run mock
 ```
 
 Mock mode is a separate start command for trying the app, demos and tests.
+The SDK is not loaded, so nothing is sent to Presage.
 
 - The screen always shows a **SIMULATED SIGNAL** banner (and the window title says so).
-- The readings are generated: a sine-wave breathing trace (10 breaths/min by
-  default, `FIVE_BREATHS_MOCK_RATE=…` to change it) and a gently drifting
-  pulse. They are encoded with the SDK's own `Metrics` protobuf class and
-  delivered as the same `metrics` / `validationStatus` events, so they run
-  through exactly the same code as live readings.
+- The chest trace is generated: a sine wave (10 breaths/min by default,
+  `FIVE_BREATHS_MOCK_RATE=…` to change it), encoded with the SDK's own
+  `Metrics` protobuf class and delivered as the same `metrics` /
+  `validationStatus` events, so it runs through the same code as live readings.
 - The "camera" is Chromium's built-in fake device (a moving test pattern), not
   your webcam. No footage of any person is used anywhere in this project.
-- Keys to simulate a lost signal: **F** no face, **D** too dark, **M** too much
-  movement, **0** signal back.
+- Keys: **F** no face, **D** too dark, **M** too much movement, **0** signal
+  back, **S** a shoulder-turn spike, **G** a 2-second dropout.
+- The automated test shortens the warm-up with `FIVE_BREATHS_MOCK_WARMUP`
+  (mock mode only; the banner then says so). The real app always waits 30 s.
 
-## Consent and data handling
+## Data and privacy
 
-| What | Where it goes |
+**What this app does.** It saves no camera frames or readings to disk, keeps
+no history and sends nothing anywhere itself. The camera is asked for only
+after you press **Allow camera** (the main process refuses any camera request
+before that, and any microphone request at all), and every camera track stops
+when the hold ends, you press **Stop** or close the window. The API key comes
+from `SMARTSPECTRA_API_KEY`, or is stored encrypted with `safeStorage` if you
+paste it.
+
+**What Presage says its SDK does.** The SDK runs inside this app and talks to
+Presage's servers; this app cannot see or change what it sends. Each point is
+from the page named:
+
+| Statement | Source |
 | --- | --- |
-| Camera frames | Captured in the app window and passed in memory to the SmartSpectra SDK's native runtime in the app's main process. Never saved by this app. |
-| Readings (trace, pulse, breathing rate) | In memory, for the current hold only. Never saved, never sent anywhere by this app. |
-| Breath count | On screen only. |
-| API key | From `SMARTSPECTRA_API_KEY`, or encrypted with `safeStorage` on disk if you paste it. |
-| SDK telemetry | Off: the app sets `enableTelemetry: false`. |
+| Camera images and video are processed on the device and not sent to Presage; facial landmarks and color values derived from them are computed on the device and not sent either. | [SDK Privacy Policy](https://presagetech.com/legal/privacy-policy) 3.1 |
+| During each SDK session the SDK **automatically sends Presage the user's derived measurements, such as heart rate, breathing rate and heart rate variability**, with session identifiers and request metadata, so Presage can generate AI Insights. Presage stores the requests and responses. | SDK Privacy Policy 4.2 |
+| Presage generates Insights with **Anthropic, PBC**, and sends Anthropic those measurements and any prompt text. | SDK Privacy Policy 7.1 |
+| Insights are generated automatically during SDK sessions and **cannot currently be turned off by developers or end users**. | SDK Privacy Policy 7.4 |
+| Insights requests and responses are kept while the developer's account is active and deleted within 60 days after it closes. | SDK Privacy Policy 10.1(b) |
+| The SDK also sends app credentials, an app attestation token, hashed device identifiers and the SDK version; Presage's servers receive the IP address of each request. | SDK Privacy Policy 4.3 |
+| The SDK sends usage records (session and batch identifiers, start and end times, counts of measurements produced). Turning telemetry off does not turn off authentication, model delivery or Insights. | SDK Privacy Policy 4.4 |
+| `enableTelemetry: false` (which this app sets) stops SDK telemetry: session summaries and readiness reports. | [SDK Telemetry & Privacy](https://presagetech.com/docs/smartspectra-sdk/telemetry-and-privacy) |
+| Apps must tell each user that the SDK sends measurements to Presage, which uses its AI provider for Insights. | [Terms of Service](https://presagetech.com/legal/terms-of-service) 30.1(b) |
 
-- The app asks for the camera only after you press **Allow camera**, and the
-  main process refuses any camera permission request until then. It also
-  refuses microphone requests and any request not from the app's own page.
-- On macOS the system camera prompt appears after the in-app consent, never before.
-- **Stop**, finishing the hold, or closing the window stops every camera track.
+**Where the pages are silent or disagree:**
 
-What the SDK docs say (each point is from the named page):
-
-- [Node.js and Electron SDK](https://smartspectra.presagetech.com/docs/nodejs):
-  the SDK is a native runtime loaded into the app's process from npm; in
-  Electron the renderer ships each camera frame to the main process over a
-  private MessagePort.
-- [SDK Telemetry & Privacy](https://smartspectra.presagetech.com/docs/telemetry-and-privacy):
-  telemetry defaults to on; with `enableTelemetry` false "the SDK starts no
-  telemetry session and transmits nothing", and telemetry never attaches raw
-  frames or measured physiological values. When telemetry is on, its reports
-  have no automatic expiry. This app turns it off and runs no readiness check.
-- [Headless testing](https://github.com/Presage-Security/SmartSpectra/blob/main/nodejs/docs/headless-testing-in-ci.md):
-  there is no offline mode; a measurement authenticates against the
-  SmartSpectra service, so the app needs a network connection in real mode.
-- [Metrics guide](https://smartspectra.presagetech.com/docs/nodejs/metrics):
-  SDK metrics are for general wellness and informational purposes only and are
-  not for diagnosis or treatment.
-
-Where the docs are silent (as far as I could find), so this app makes no claim:
-
-- Whether measurement is done wholly on this computer. The docs describe a
-  local native runtime, and say telemetry never carries frames or vitals, but
-  they don't say whether the measurement itself sends any frame-derived data
-  to Presage's servers.
-- What exactly the SDK's authentication and "other server requests" contain
-  during a measurement, and how long Presage keeps them. The Telemetry &
-  Privacy page says telemetry uses "the same authenticated, TLS-pinned channel
-  the SDK uses for its other server requests" but does not list them.
-- Whether `validationStatus` ever sends `kOk` explicitly, or only reports
-  problems. If readings arrive before any status, the app treats the signal as
-  valid until the SDK reports a problem.
-- The units of the breathing trace, and whether it is meant for counting
-  single breaths. The breath counter is this app's own heuristic built on top
-  of the trace; it is not an SDK feature.
+- **Chest trace only.** This app requests only `CHEST_BREATHING`. None of the
+  pages ([LLM Insights](https://presagetech.com/docs/smartspectra-sdk/llm-insights),
+  [Telemetry & Privacy](https://presagetech.com/docs/smartspectra-sdk/telemetry-and-privacy),
+  [Node.js metrics](https://presagetech.com/docs/smartspectra-sdk/nodejs/metrics)) says whether anything is sent to
+  Presage or Anthropic when only the chest trace is requested. The LLM Insights
+  page says the automatic sends start when pulse rate, breathing rate or HRV
+  first has a stable reading and need breathing and cardio metrics active;
+  Privacy Policy 4.2 says measurements are sent during each SDK session. So we
+  do not claim that nothing is sent: assume your breathing data may be.
+- **"Transmits nothing".** The Telemetry & Privacy page says that with
+  telemetry disabled "the SDK starts no telemetry session and transmits
+  nothing". Privacy Policy 4.4 says turning telemetry off does not turn off
+  authentication, model delivery or Insights. We read the docs sentence as
+  being about telemetry only.
+- **Retention of telemetry.** The Telemetry & Privacy page says readiness
+  reports have no automatic expiration; Privacy Policy 10.1(c) says usage
+  records and telemetry are kept up to 365 days.
+- Whether `validationStatus` ever sends `kOk` on its own is not documented. If
+  trace samples arrive before any status, the app treats the signal as valid
+  until the SDK reports a problem.
+- The units of the chest trace, and whether it is meant for counting single
+  breaths. The breath counter is this app's own heuristic, not an SDK feature.
 
 ## Tests
 
@@ -137,37 +155,31 @@ Where the docs are silent (as far as I could find), so this app makes no claim:
 npm test
 ```
 
-This builds the app and runs a [Playwright](https://playwright.dev/docs/api/class-electron)
-end-to-end test of the whole Electron app in mock mode
-([`tests/app.e2e.spec.ts`](tests/app.e2e.spec.ts)) plus unit tests of the
-breath counter. The e2e test checks:
-
-- the SIMULATED SIGNAL banner is always on screen in mock mode;
-- no camera permission request happens before consent (read from the main
-  process's in-memory log), and declining leaves the camera off;
-- a full 3-breaths-each-side hold: counting, a lost signal that pauses the
-  count with its reason, recovery, the side switch, the finish;
-- **Stop** ends the stream (the video track is `ended`, the preview is cleared).
-
-With `SMARTSPECTRA_API_KEY` set, `tests/real-sdk.e2e.spec.ts` also runs the
-real app and the real SDK on Chromium's test-pattern camera (frames with no
-person; `--test-camera`): it checks the SDK starts and authenticates, that no
-reading appears and the count stays at 0, and that Stop turns the camera off.
-It writes `test-results/real-sdk-run.log` (status codes and counts only, never
-the key). Without a key it is skipped.
-
-Another test starts the real mode with no key: the SDK's native bridge loads,
-the first-run key field appears, and a saved key is never stored as plain text.
-
 On Linux run it under a virtual display: `xvfb-run -a npm test`.
 
-`npm run smoke:sdk` runs the **real** SDK on five seconds of blank (black)
-synthetic frames, with telemetry off, and checks that it starts and does not
-report a valid reading. It skips when `SMARTSPECTRA_API_KEY` is not set.
+- [`tests/hold-gate.spec.ts`](tests/hold-gate.spec.ts): synthetic chest traces
+  (no person, no SDK): nothing counts during the 30 s warm-up; a bad status, a
+  1-second dropout and shoulder-turn spikes (turn and back, turn that stays, a
+  quick twitch, leaning back) all pause the count with a reason, nothing counts
+  during the spike or the ~3 s skip after it, and a spike never adds a breath;
+  slow drift and a deep sigh do not trigger a pause.
+- [`tests/breath-counter.spec.ts`](tests/breath-counter.spec.ts): the peak
+  detector across rates, flat signals, drift, changing depth and irregular pace.
+- [`tests/app.e2e.spec.ts`](tests/app.e2e.spec.ts): the whole Electron app in
+  mock mode with [Playwright](https://playwright.dev/docs/api/class-electron):
+  the SIMULATED SIGNAL banner, the consent screen's text, no camera request
+  before consent, a full 3-breaths-each-side hold with a lost signal and the
+  skip after it, a spike and a dropout, and **Stop** ending the stream.
+- [`tests/real-mode.e2e.spec.ts`](tests/real-mode.e2e.spec.ts): real mode with
+  no key: the SDK's native bridge loads, the key field appears, a saved key is
+  never stored as plain text, and the real consent screen shows the notice.
+- With `SMARTSPECTRA_API_KEY` set, [`tests/real-sdk.e2e.spec.ts`](tests/real-sdk.e2e.spec.ts)
+  runs the real app and SDK on Chromium's test-pattern camera (no person) and
+  `npm run smoke:sdk` runs the SDK on blank frames. Both skip without a key;
+  CI runs without one.
 
-[GitHub Actions](.github/workflows/ci.yml) runs install, the e2e test and the
-SDK smoke on free macOS arm64 and Ubuntu runners. The smoke uses the
-`SMARTSPECTRA_API_KEY` repository secret if one is set.
+[GitHub Actions](.github/workflows/ci.yml) runs the tests in mock mode on
+macOS arm64 and Ubuntu runners, with no API key.
 
 ## Project layout
 
@@ -176,6 +188,7 @@ src/main.ts                    Electron main: window, consent-gated camera permi
 src/preload.ts                 SDK bridge + a small app API
 src/renderer/app.ts            screens, session, ring, status
 src/renderer/breath-counter.ts breath detection on the chest trace
+src/renderer/hold-gate.ts      warm-up, pauses, jump detection, the skip after a pause
 src/renderer/source.ts         real SDK or mock, same interface
 src/renderer/mock-source.ts    SIMULATED SIGNAL generator
 src/renderer/reasons.ts        plain-language reasons for SDK validation codes
@@ -184,17 +197,24 @@ scripts/sdk-smoke.mjs          real SDK on blank frames
 
 ## Credits
 
-- [SmartSpectra SDK](https://github.com/Presage-Security/SmartSpectra) by
-  Presage Technologies: camera-based pulse and breathing measurement. The SDK
-  is under its own licence (see `node_modules/@smartspectra/node-sdk/LICENSE`);
-  the app's main-process wiring follows Presage's
-  [electron-quickstart](https://github.com/Presage-Security/SmartSpectra/tree/main/nodejs/samples/electron-quickstart).
+- **SmartSpectra SDK** (`@smartspectra/node-sdk`) by Presage Technologies
+  ([docs](https://presagetech.com/docs/smartspectra-sdk), [source and samples](https://github.com/Presage-Security/SmartSpectra)):
+  the camera measurement and the chest-breathing trace. Proprietary, used under
+  [Presage's Terms of Service](https://presagetech.com/legal/terms-of-service).
+- Presage's **Electron quickstart** sample showed how to wire the SDK into an
+  Electron app (the main-process bridge and preload). It is proprietary too,
+  and no code from it is copied here: this app calls the SDK's public API
+  (`bindSmartSpectraIpc`, the preload import, `SmartSpectraSDK`) in its own code.
 - [Electron](https://www.electronjs.org/), [Playwright](https://playwright.dev/),
   [esbuild](https://esbuild.github.io/), [TypeScript](https://www.typescriptlang.org/).
-- Built by Leo Tang with an AI coding assistant (Claude), which wrote most of
-  the code, tests and docs.
+- Written with an AI coding assistant (Claude), which wrote most of the code,
+  tests and docs.
 
 ## Licence
 
-The Five Breaths code is [MIT](LICENSE). The SmartSpectra SDK it depends on is
-licensed separately by Presage Technologies.
+The Five Breaths code in this repository is [MIT](LICENSE). That licence does
+**not** cover the SmartSpectra SDK or Presage's quickstart samples: they are
+proprietary to Presage and governed by
+[Presage's Terms of Service](https://presagetech.com/legal/terms-of-service) (for example, 7.1(f) forbids copying,
+modifying or reverse engineering them) and the SDK's own `LICENSE` file in
+`node_modules/@smartspectra/node-sdk/`.

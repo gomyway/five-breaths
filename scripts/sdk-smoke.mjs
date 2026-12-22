@@ -4,7 +4,7 @@
 // with telemetry off, and checks that the SDK authenticates, starts, and
 // reports that it sees no face (so the app's "count waits" path is real).
 // Skips (exit 0) when SMARTSPECTRA_API_KEY is not set.
-import { SmartSpectraSDK, FrameTransform, PixelFormat, ProcessingStatus, ValidationCode, breathingMetrics, MetricType } from '@smartspectra/node-sdk';
+import { SmartSpectraSDK, FrameTransform, PixelFormat, ProcessingStatus, ValidationCode, MetricType } from '@smartspectra/node-sdk';
 
 const apiKey = process.env.SMARTSPECTRA_API_KEY?.trim();
 if (!apiKey) {
@@ -12,7 +12,7 @@ if (!apiKey) {
   process.exit(0);
 }
 
-const sdk = new SmartSpectraSDK({ apiKey, requestedMetrics: [...breathingMetrics, MetricType.PULSE_RATE], enableTelemetry: false });
+const sdk = new SmartSpectraSDK({ apiKey, requestedMetrics: [MetricType.CHEST_BREATHING], enableTelemetry: false });
 const codes = new Set();
 const statuses = new Set();
 const errors = [];

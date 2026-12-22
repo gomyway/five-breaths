@@ -25,6 +25,13 @@ test('real mode without a key shows the first-run key field, and no camera reque
     await page.click('#key-save');
     await expect(page.locator('#key-box')).toBeHidden();
     await expect(page.locator('#key-status')).toBeVisible();
+    // the real consent screen tells the user what the SDK sends, before any camera request
+    await page.click('#begin');
+    await expect(page.locator('#screen-consent')).toBeVisible();
+    await expect(page.locator('#consent-network')).toContainText('Anthropic');
+    await expect(page.locator('#consent-network')).toContainText('(4.2, 7.1, 7.4)');
+    await expect(page.locator('#consent-sim')).toBeHidden();
+    await page.click('#consent-no');
     expect(await app.evaluate(() => (globalThis as any).__fiveBreathsPermissionLog.length)).toBe(0);
     const files = fs.readdirSync(userData);
     if (files.includes('smartspectra-key.bin')) {

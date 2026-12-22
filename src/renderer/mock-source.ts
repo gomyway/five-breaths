@@ -26,6 +26,8 @@ export class MockSource implements VitalsSource {
   private startedAt = 0;
   private lastValidationAt = 0;
   private lastCode = -1;
+  private spikeAt = -Infinity;
+  private gapUntil = -Infinity;
 
   constructor(private readonly opts: MockOptions) {}
 
@@ -47,6 +49,16 @@ export class MockSource implements VitalsSource {
   /** Simulate a lost signal with an SDK ValidationCode; null restores it. */
   force(code: number | null): void {
     this.forced = code;
+  }
+
+  /** Simulate a shoulder turn: the chest trace jumps by 5 breaths' worth for about 1 s. */
+  spike(): void {
+    this.spikeAt = performance.now();
+  }
+
+  /** Simulate a dropout: no trace samples for `seconds`. */
+  gap(seconds = 2): void {
+    this.gapUntil = performance.now() + seconds * 1000;
   }
 
   async start(): Promise<void> {
@@ -79,7 +91,7 @@ export class MockSource implements VitalsSource {
     }
     const dt = (now - this.lastTick) / 1000;
     this.lastTick = now;
-    if (code !== 0) {
+    if (code !== 0 || now < this.gapUntil) {
       // Like the SDK when it has nothing valid: no new trace samples.
       this.phase += dt * (this.opts.breathsPerMinute / 60) * 2 * Math.PI;
       return;
@@ -88,19 +100,15 @@ export class MockSource implements VitalsSource {
     const n = 6; // 30 Hz trace, 200 ms packets
     for (let i = 1; i <= n; i++) {
       this.phase += (dt / n) * (this.opts.breathsPerMinute / 60) * 2 * Math.PI;
-      const value = Math.sin(this.phase) + 0.03 * (Math.random() - 0.5);
-      upperTrace.push({ value, stable: true, timestamp: nowUs - Math.round(((n - i) * dt * 1e6) / n) });
+      const at = now - ((n - i) * dt * 1000) / n;
+      const sinceSpike = (at - this.spikeAt) / 1000;
+      const spike = sinceSpike >= 0 && sinceSpike < 1.3 ? 10 * Math.min(1, sinceSpike / 0.3, (1.3 - sinceSpike) / 0.3) : 0;
+      const value = Math.sin(this.phase) + 0.03 * (Math.random() - 0.5) + spike;
+      // `stable` is sent as the SDK does, but the app never reads it.
+      upperTrace.push({ value, stable: Math.random() > 0.3, timestamp: nowUs - Math.round(((n - i) * dt * 1e6) / n) });
     }
-    const second = Math.floor(now / 1000) !== Math.floor((now - dt * 1000) / 1000);
+    // Only CHEST_BREATHING is requested, so only the chest trace is sent.
     const payload: Record<string, unknown> = { breathing: { upperTrace } };
-    if (second) {
-      (payload.breathing as any).rate = [
-        { value: this.opts.breathsPerMinute + (Math.random() - 0.5) * 0.6, stable: true, confidence: 80, timestamp: nowUs },
-      ];
-      payload.cardio = {
-        pulseRate: [{ value: 64 + Math.sin(now / 7000) * 3, stable: true, confidence: 80, timestamp: nowUs }],
-      };
-    }
     const buf = Metrics.encode(Metrics.fromObject(payload)).finish();
     this.emit('metrics', buf, nowUs);
   }

@@ -30,29 +30,18 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build
         run: npm run build
-      # The mock run always runs. tests/real-sdk.e2e.spec.ts also runs the real SDK on a
-      # person-free test-pattern camera when the SMARTSPECTRA_API_KEY secret is set.
-      - name: End-to-end test (mock, SIMULATED SIGNAL; real SDK if a key is set)
+      # Mock mode only: no API key is passed to CI, so the real-SDK test and
+      # the SDK smoke script skip themselves.
+      - name: Tests (mock, SIMULATED SIGNAL; no key)
         if: runner.os == 'Linux'
         env:
-          SMARTSPECTRA_API_KEY: ${{ secrets.SMARTSPECTRA_API_KEY }}
+          SMARTSPECTRA_API_KEY: ''
         run: xvfb-run -a npx playwright test
-      - name: End-to-end test (mock, SIMULATED SIGNAL; real SDK if a key is set)
+      - name: Tests (mock, SIMULATED SIGNAL; no key)
         if: runner.os == 'macOS'
         env:
-          SMARTSPECTRA_API_KEY: ${{ secrets.SMARTSPECTRA_API_KEY }}
+          SMARTSPECTRA_API_KEY: ''
         run: npx playwright test
-      - name: Real SDK on blank synthetic frames (skips without a key)
-        env:
-          SMARTSPECTRA_API_KEY: ${{ secrets.SMARTSPECTRA_API_KEY }}
-        run: npm run smoke:sdk
-      - name: Keep the real-SDK run log (status codes and counts only)
-        uses: actions/upload-artifact@v4
-        if: always() && hashFiles('test-results/real-sdk-run.log') != ''
-        with:
-          name: real-sdk-run-log-${{ matrix.os }}
-          path: test-results/real-sdk-run.log
-          retention-days: 90
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

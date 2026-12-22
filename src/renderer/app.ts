@@ -1,15 +1,16 @@
 // Five Breaths renderer: pick a hold, consent, then count real breaths.
 
 import { decodeMetrics } from '@smartspectra/node-sdk/messages';
-import { BreathCounter, type TraceSample } from './breath-counter';
+import type { TraceSample } from './breath-counter';
 import { chime } from './chime';
+import { HoldGate } from './hold-gate';
 import { MockSource } from './mock-source';
-import { OK, reasonFor } from './reasons';
 import { createSource, type VitalsSource } from './source';
 
 interface Bridge {
   mode: 'real' | 'mock';
   mockRate: number;
+  warmupSeconds: number;
   config(): Promise<{ mode: string; keySource: string; canStoreKey: boolean; platform: string }>;
   getKey(): Promise<string>;
   saveKey(key: string): Promise<{ ok: boolean; stored: boolean }>;
@@ -19,10 +20,8 @@ interface Bridge {
 const bridge = (window as any).fiveBreaths as Bridge;
 const MOCK = bridge.mode === 'mock';
 
-const SETTLE_SECONDS = 3;
 const SWITCH_SECONDS = 5;
-const STALE_SECONDS = 2.5;
-const NO_STATUS = -1;
+const clock = () => performance.now() / 1000;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const screens = ['home', 'consent', 'hold', 'done'] as const;
@@ -99,14 +98,9 @@ function drawRing(n: number, done: number): void {
 interface Session {
   source: VitalsSource;
   stream: MediaStream | null;
-  counter: BreathCounter;
+  gate: HoldGate;
   side: number;
   count: number;
-  code: number;
-  okSince: number | null;
-  lastTraceAt: number;
-  settled: boolean;
-  switchUntil: number;
   ticker: ReturnType<typeof setInterval>;
   ended: boolean;
 }
@@ -128,18 +122,11 @@ function sideLabel(s: Session): string {
 }
 
 function updateStatus(s: Session): void {
-  const now = performance.now() / 1000;
-  if (now < s.switchUntil) {
-    setStatus('Switch sides. Counting resumes in a moment.', 'switch');
-    return;
-  }
-  if (s.code === NO_STATUS) return setStatus('Settle in and breathe normally…', 'settling');
-  if (s.code !== OK) return setStatus(`Paused: ${reasonFor(s.code)}`, 'waiting');
-  if (now - s.lastTraceAt > STALE_SECONDS) return setStatus('Paused: waiting for a breathing reading…', 'waiting');
-  if (!s.settled) {
-    if (s.okSince !== null && now - s.okSince >= SETTLE_SECONDS && s.counter.armed) s.settled = true;
-    else return setStatus('Settle in and breathe normally…', 'settling');
-  }
+  const v = s.gate.view(clock());
+  document.body.dataset.gate = v.state;
+  if (v.state === 'paused') return setStatus(v.reason, v.reason.startsWith('Switch') ? 'switch' : 'waiting');
+  if (v.state === 'warming') return setStatus(`${v.reason} Breathe normally.${v.secondsLeft < s.gate.warmup ? ` (${Math.ceil(v.secondsLeft)} s)` : ''}`, 'settling');
+  if (v.state === 'resuming') return setStatus(v.reason, 'settling');
   setStatus(s.count === 0 ? 'Counting. Breathe naturally.' : 'Breathe naturally.', 'ok');
 }
 
@@ -151,10 +138,7 @@ function onBreath(s: Session): void {
     chime(false);
     s.side++;
     s.count = 0;
-    s.settled = false;
-    s.okSince = performance.now() / 1000 + SWITCH_SECONDS;
-    s.switchUntil = performance.now() / 1000 + SWITCH_SECONDS;
-    s.counter.reset();
+    s.gate.hold(clock(), SWITCH_SECONDS, 'Switch sides. Counting resumes in a moment.');
     setTimeout(() => { if (current === s && !s.ended) { drawRing(target, 0); $('side').textContent = sideLabel(s); } }, 900);
     return;
   }
@@ -166,8 +150,6 @@ async function beginSession(): Promise<void> {
   show('hold');
   drawRing(target, 0);
   setStatus('Starting camera…', 'settling');
-  $('pulse').textContent = '–';
-  $('rate').textContent = '–';
 
   const apiKey = MOCK ? '' : await bridge.getKey();
   let stream: MediaStream;
@@ -186,8 +168,7 @@ async function beginSession(): Promise<void> {
 
   const source = createSource(bridge.mode, apiKey, bridge.mockRate);
   const s: Session = {
-    source, stream, counter: new BreathCounter(), side: 1, count: 0, code: NO_STATUS, okSince: null,
-    lastTraceAt: -Infinity, settled: false, switchUntil: 0, ended: false,
+    source, stream, gate: new HoldGate({ warmupSeconds: bridge.warmupSeconds }), side: 1, count: 0, ended: false,
     ticker: setInterval(() => current && updateStatus(current), 250),
   };
   current = s;
@@ -200,31 +181,23 @@ async function beginSession(): Promise<void> {
   source.on('processingStatus', (st) => log('processingStatus', st));
   // (the SDK keeps one listener per event, so logging lives inside the handlers below)
 
+  let lastCode: number | null = null;
   source.on('validationStatus', (code) => {
-    if (code !== s.code) log('validationStatus', code);
-    if (code !== OK && s.code === OK) s.counter.reset(); // drop any half-seen breath
-    if (code === OK && s.code !== OK) s.okSince = Math.max(performance.now() / 1000, s.okSince ?? 0);
-    if (code !== OK) s.okSince = null;
-    s.code = code;
+    if (code !== lastCode) log('validationStatus', code);
+    lastCode = code;
+    s.gate.status(code, clock());
     updateStatus(s);
   });
   source.on('metrics', (buf) => {
     if (s.ended) return;
-    if (++packets % 50 === 1) log('metrics packets', packets, 'count', s.count);
+    if (++packets % 50 === 1) log('metrics packets', packets, 'count', s.count, 'gate', s.gate.view(clock()).state);
     const m = decodeMetrics(buf) as any;
-    const pulse = m.cardio?.pulseRate?.at?.(-1);
-    if (pulse?.value > 0) $('pulse').textContent = Math.round(pulse.value).toString();
-    const rate = m.breathing?.rate?.at?.(-1);
-    if (rate?.value > 0) $('rate').textContent = rate.value.toFixed(0);
+    // Only the chest trace is requested and read; its `stable` flag is not used.
     const trace: TraceSample[] = (m.breathing?.upperTrace ?? []).map((x: any) => ({ t: tsSeconds(x.timestamp), v: x.value }));
     if (!trace.length) return;
-    s.lastTraceAt = performance.now() / 1000;
-    // The docs don't say whether kOk is ever sent explicitly; if readings flow
-    // before any validation status, treat that as a valid signal.
-    if (s.code === NO_STATUS) { s.code = OK; s.okSince = performance.now() / 1000; }
-    if (s.code !== OK || performance.now() / 1000 < s.switchUntil) return; // count waits
-    const n = s.counter.push(trace);
-    if (s.settled) for (let i = 0; i < n && !s.ended && s.side <= sides; i++) onBreath(s);
+    const n = s.gate.samples(trace, clock());
+    for (let i = 0; i < n && !s.ended && s.side <= sides; i++) onBreath(s);
+    updateStatus(s);
   });
   source.on('error', (code, message, retryable) => {
     log('error', code, message, 'retryable', retryable);
@@ -295,11 +268,16 @@ $('home').addEventListener('click', () => { $('home-note').textContent = ''; sho
 // ---- mock mode -----------------------------------------------------------
 if (MOCK) {
   $('sim-banner').hidden = false;
-  $('consent-network').textContent = 'SIMULATED SIGNAL: the readings are generated by the app. The camera is Chromium\'s built-in test pattern, not your webcam.';
+  $('consent-sim').hidden = false;
+  if (bridge.warmupSeconds < 30) $('sim-banner').textContent += ` · warm-up shortened to ${bridge.warmupSeconds} s`;
   const keys: Record<string, number | null> = { f: 1, d: 5, m: 12, '0': null };
   window.addEventListener('keydown', (e) => {
-    const code = keys[e.key.toLowerCase()];
-    if (code !== undefined) ((window as any).fiveBreathsMock as MockSource | undefined)?.force(code);
+    const mock = (window as any).fiveBreathsMock as MockSource | undefined;
+    const key = e.key.toLowerCase();
+    if (key === 's') return mock?.spike();
+    if (key === 'g') return mock?.gap(2);
+    const code = keys[key];
+    if (code !== undefined) mock?.force(code);
   });
 }
 

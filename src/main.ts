@@ -14,6 +14,9 @@ import fs from 'node:fs';
 import { app, BrowserWindow, ipcMain, safeStorage, session, systemPreferences } from 'electron';
 
 const MOCK = process.argv.includes('--mock');
+// The 30 s warm-up can be shortened for the automated mock test only; the
+// real app always waits 30 s (see hold-gate.ts).
+const WARMUP = MOCK && Number(process.env.FIVE_BREATHS_MOCK_WARMUP) >= 0 && process.env.FIVE_BREATHS_MOCK_WARMUP ? Number(process.env.FIVE_BREATHS_MOCK_WARMUP) : 30;
 const MOCK_RATE = Number(process.env.FIVE_BREATHS_MOCK_RATE) > 0 ? Number(process.env.FIVE_BREATHS_MOCK_RATE) : 10;
 
 // --test-camera (real mode only, for the real-SDK test): use the same synthetic camera
@@ -71,7 +74,7 @@ function createWindow(): void {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      additionalArguments: [`--five-breaths-mode=${MOCK ? 'mock' : 'real'}`, `--five-breaths-mock-rate=${MOCK_RATE}`],
+      additionalArguments: [`--five-breaths-mode=${MOCK ? 'mock' : 'real'}`, `--five-breaths-mock-rate=${MOCK_RATE}`, `--five-breaths-warmup=${WARMUP}`],
     },
   });
   if (!MOCK) {
@@ -87,13 +90,18 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
-  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
-    const url = (details as any)?.requestingUrl || wc?.getURL() || '';
-    const mediaTypes: string[] = (details as any)?.mediaTypes ?? [];
-    const cameraOnly = mediaTypes.length === 1 && mediaTypes[0] === 'video';
-    const granted = permission === 'media' && cameraOnly && consentGiven && url.startsWith('file://');
+  // Grant only the camera (no microphone), only to our own page, and only
+  // after the in-app consent. Every request is logged for the e2e test.
+  session.defaultSession.setPermissionRequestHandler((contents, permission, respond, details) => {
+    const info = details as { requestingUrl?: string; mediaTypes?: string[] };
+    const from = info.requestingUrl ?? contents?.getURL() ?? '';
+    const mediaTypes = info.mediaTypes ?? [];
+    const wantsVideo = mediaTypes.includes('video');
+    const wantsOther = mediaTypes.some((m) => m !== 'video');
+    const ourPage = from.startsWith('file://');
+    const granted = consentGiven && ourPage && permission === 'media' && wantsVideo && !wantsOther;
     permissionLog.push({ permission, mediaTypes, granted, consent: consentGiven, at: Date.now() });
-    callback(granted);
+    respond(granted);
   });
 
   ipcMain.handle('fb:config', () => {
