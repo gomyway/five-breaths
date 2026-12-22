@@ -22,6 +22,7 @@ const MOCK = bridge.mode === 'mock';
 const SETTLE_SECONDS = 3;
 const SWITCH_SECONDS = 5;
 const STALE_SECONDS = 2.5;
+const NO_STATUS = -1;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const screens = ['home', 'consent', 'hold', 'done'] as const;
@@ -132,6 +133,7 @@ function updateStatus(s: Session): void {
     setStatus('Switch sides. Counting resumes in a moment.', 'switch');
     return;
   }
+  if (s.code === NO_STATUS) return setStatus('Settle in and breathe normally…', 'settling');
   if (s.code !== OK) return setStatus(`Paused: ${reasonFor(s.code)}`, 'waiting');
   if (now - s.lastTraceAt > STALE_SECONDS) return setStatus('Paused: waiting for a breathing reading…', 'waiting');
   if (!s.settled) {
@@ -184,7 +186,7 @@ async function beginSession(): Promise<void> {
 
   const source = createSource(bridge.mode, apiKey, bridge.mockRate);
   const s: Session = {
-    source, stream, counter: new BreathCounter(), side: 1, count: 0, code: -1, okSince: null,
+    source, stream, counter: new BreathCounter(), side: 1, count: 0, code: NO_STATUS, okSince: null,
     lastTraceAt: -Infinity, settled: false, switchUntil: 0, ended: false,
     ticker: setInterval(() => current && updateStatus(current), 250),
   };
@@ -209,6 +211,9 @@ async function beginSession(): Promise<void> {
     const trace: TraceSample[] = (m.breathing?.upperTrace ?? []).map((x: any) => ({ t: tsSeconds(x.timestamp), v: x.value }));
     if (!trace.length) return;
     s.lastTraceAt = performance.now() / 1000;
+    // The docs don't say whether kOk is ever sent explicitly; if readings flow
+    // before any validation status, treat that as a valid signal.
+    if (s.code === NO_STATUS) { s.code = OK; s.okSince = performance.now() / 1000; }
     if (s.code !== OK || performance.now() / 1000 < s.switchUntil) return; // count waits
     const n = s.counter.push(trace);
     if (s.settled) for (let i = 0; i < n && !s.ended && s.side <= sides; i++) onBreath(s);

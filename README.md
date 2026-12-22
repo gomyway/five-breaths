@@ -115,6 +115,9 @@ Where the docs are silent (as far as I could find), so this app makes no claim:
   during a measurement, and how long Presage keeps them. The Telemetry &
   Privacy page says telemetry uses "the same authenticated, TLS-pinned channel
   the SDK uses for its other server requests" but does not list them.
+- Whether `validationStatus` ever sends `kOk` explicitly, or only reports
+  problems. If readings arrive before any status, the app treats the signal as
+  valid until the SDK reports a problem.
 - The units of the breathing trace, and whether it is meant for counting
   single breaths. The breath counter is this app's own heuristic built on top
   of the trace; it is not an SDK feature.
