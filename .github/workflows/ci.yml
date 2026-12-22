@@ -1,0 +1,48 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: install + e2e (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both are free GitHub-hosted runners for public repos; macos-15 is Apple silicon (arm64).
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Allow Electron's sandbox on Ubuntu 24.04
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build
+        run: npm run build
+      - name: End-to-end test (mock, SIMULATED SIGNAL)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npx playwright test
+      - name: End-to-end test (mock, SIMULATED SIGNAL)
+        if: runner.os == 'macOS'
+        run: npx playwright test
+      - name: Real SDK on blank synthetic frames (skips without a key)
+        env:
+          SMARTSPECTRA_API_KEY: ${{ secrets.SMARTSPECTRA_API_KEY }}
+        run: npm run smoke:sdk
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-${{ matrix.os }}
+          path: test-results/
+          retention-days: 7

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: mediastream:; worker-src 'self' blob:; connect-src 'self'">
+  <title>Five Breaths</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-screen="home" data-camera="off">
+  <div id="sim-banner" class="sim-banner" hidden>SIMULATED SIGNAL · generated readings, test-pattern camera</div>
+
+  <main>
+    <!-- 1. Pick a hold -->
+    <section id="screen-home" class="screen">
+      <h1>Five Breaths</h1>
+      <p class="lede">A hands-free hold timer that counts in your own breaths, not seconds.</p>
+
+      <div class="field">
+        <span class="label">Breaths per hold</span>
+        <div class="choices" id="breaths">
+          <button data-value="3">3</button>
+          <button data-value="5" class="on">5</button>
+          <button data-value="8">8</button>
+          <button data-value="10">10</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="label">Sides</span>
+        <div class="choices" id="sides">
+          <button data-value="1">One</button>
+          <button data-value="2" class="on">Each side</button>
+        </div>
+      </div>
+
+      <div id="key-box" class="key-box" hidden>
+        <label for="key-input">SmartSpectra API key</label>
+        <input id="key-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key">
+        <button id="key-save">Save key</button>
+        <p class="small" id="key-note">Kept encrypted on this computer with the operating system's keychain (Electron safeStorage). Or start the app with SMARTSPECTRA_API_KEY set.</p>
+      </div>
+      <p class="small" id="key-status" hidden></p>
+
+      <button id="begin" class="primary">Begin</button>
+      <p id="home-note" class="note" role="status"></p>
+      <p class="small fine">For relaxation and stretching only. Not a medical device; it does not diagnose, treat or monitor any condition.</p>
+    </section>
+
+    <!-- 2. Consent, before any camera request -->
+    <section id="screen-consent" class="screen" hidden>
+      <h2>Use your camera?</h2>
+      <ul class="consent">
+        <li>Five Breaths watches the small rise and fall of your chest through the camera to count breaths, and shows pulse and breathing rate as rough live numbers.</li>
+        <li>Camera frames and readings stay in this app's memory while the hold runs. Nothing is saved to disk, and everything is dropped when you stop.</li>
+        <li id="consent-network">Frames are processed by the SmartSpectra SDK on this computer. The SDK checks your API key with Presage's service; its optional telemetry is switched off.</li>
+        <li>The camera turns off when the hold ends or you press Stop.</li>
+      </ul>
+      <div class="row">
+        <button id="consent-yes" class="primary">Allow camera</button>
+        <button id="consent-no">Not now</button>
+      </div>
+    </section>
+
+    <!-- 3. The hold -->
+    <section id="screen-hold" class="screen" hidden>
+      <div class="hold">
+        <div class="ring-wrap">
+          <svg id="ring" viewBox="0 0 200 200" aria-hidden="true"></svg>
+          <div class="ring-center">
+            <div id="count" class="count">0</div>
+            <div id="of" class="of">of 5</div>
+            <div id="side" class="side"></div>
+          </div>
+        </div>
+        <p id="status" class="status" role="status" aria-live="polite">Starting camera…</p>
+        <div class="vitals">
+          <span>pulse <b id="pulse">–</b> bpm</span>
+          <span>breathing <b id="rate">–</b> /min</span>
+        </div>
+        <video id="preview" autoplay muted playsinline></video>
+        <button id="stop">Stop</button>
+      </div>
+    </section>
+
+    <!-- 4. Done -->
+    <section id="screen-done" class="screen" hidden>
+      <h2 id="done-title">Done.</h2>
+      <p id="done-note" class="note">Camera off.</p>
+      <div class="row">
+        <button id="again" class="primary">Again</button>
+        <button id="home">Change hold</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="dist/renderer.js"></script>
+</body>
+</html>

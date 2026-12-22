@@ -1,0 +1,25 @@
+{
+  "name": "five-breaths",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A hands-free hold timer that counts in your own breaths, not seconds. Electron + SmartSpectra.",
+  "license": "MIT",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc --noEmit -p . && node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "mock": "npm run build && electron . --mock",
+    "test": "npm run build && playwright test",
+    "smoke:sdk": "node scripts/sdk-smoke.mjs"
+  },
+  "dependencies": {
+    "@smartspectra/node-sdk": "3.5.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "^22.0.0",
+    "electron": "43.8.1",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0"
+  }
+}
