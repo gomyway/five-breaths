@@ -33,6 +33,10 @@ That opens the app in **mock mode** (no account or key needed, and the SDK is no
 downloads Electron and the SDK's native runtimes for every platform, so the
 first run takes a few minutes.
 
+On Linux, if Electron stops with "The SUID sandbox helper binary was found, but
+is not configured correctly", start it with `npm run mock -- --no-sandbox`
+(and under `xvfb-run -a` if there is no display).
+
 To use your real camera, get an API key at
 [physiology.presagetech.com](https://physiology.presagetech.com/auth/login), then either:
 
