@@ -140,3 +140,23 @@ test('stop ends the stream', async () => {
   expect(await page.evaluate(() => (document.getElementById('preview') as HTMLVideoElement).srcObject)).toBeNull();
   expect(await page.evaluate(() => (window as any).fiveBreathsMock)).toBeUndefined();
 });
+
+test('a used-up allowance (SDK error 4, simulated) gives a clear message and turns the camera off', async () => {
+  await page.click('#begin');
+  await page.click('#consent-yes');
+  await expect(page.locator('body')).toHaveAttribute('data-camera', 'on');
+  await page.evaluate(() => (window as any).fiveBreathsMock.fail(4, 'credits exhausted'));
+  await expect(page.locator('#screen-done')).toBeVisible();
+  await expect(page.locator('#done-note')).toContainText('allowance is used up');
+  await expect(page.locator('body')).toHaveAttribute('data-camera', 'off');
+});
+
+test('an SDK stop after a "retryable" error (14, low frame rate, simulated) ends the session with a clear message', async () => {
+  await page.click('#begin');
+  await page.click('#consent-yes');
+  await expect(page.locator('body')).toHaveAttribute('data-camera', 'on');
+  await page.evaluate(() => { const m = (window as any).fiveBreathsMock; m.fail(14, 'frame rate too low', true); m.status(5); });
+  await expect(page.locator('#screen-done')).toBeVisible();
+  await expect(page.locator('#done-note')).toContainText('frame rate stayed too low');
+  await expect(page.locator('body')).toHaveAttribute('data-camera', 'off');
+});

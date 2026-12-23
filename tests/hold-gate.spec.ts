@@ -11,6 +11,7 @@ type Extra = (t: number) => number;
 /** Run a trace through the gate packet by packet; the gate's clock is the trace time. */
 function run(opts: {
   seconds: number;
+  packet?: number; // samples per packet (default PACKET)
   perMin?: number;
   extra?: Extra;
   gap?: [number, number]; // no samples in [from, to)
@@ -25,15 +26,16 @@ function run(opts: {
   const states: { t: number; state: string; reason: string }[] = [];
   let code = 0;
   gate.status(0, 0);
-  for (let i = 0; i < opts.seconds * HZ; i += PACKET) {
-    const now = (i + PACKET) / HZ;
+  const P = opts.packet ?? PACKET;
+  for (let i = 0; i < opts.seconds * HZ; i += P) {
+    const now = (i + P) / HZ;
     if (opts.badStatus) {
       const [a, b, c] = opts.badStatus;
       const want = now >= a && now < b ? c : 0;
       if (want !== code) gate.status((code = want), now);
     }
     const packet = [];
-    for (let j = i; j < i + PACKET; j++) {
+    for (let j = i; j < i + P; j++) {
       const t = j / HZ;
       if (opts.gap && t >= opts.gap[0] && t < opts.gap[1]) continue;
       const v = Math.sin((2 * Math.PI * perMin * t) / 60) + 0.1 * (rnd() - 0.5) + (opts.extra?.(t) ?? 0);
@@ -128,4 +130,19 @@ test('an intentional hold (switching sides) pauses, then skips ~3 s', () => {
   expect(gate.view(6.2).state).toBe('resuming');
   feed(6.4, 9.2);
   expect(gate.view(9.2).state).toBe('counting');
+});
+
+test('packets 1.5 s apart (slower than the mock): never pauses, still one count per breath', () => {
+  const { counted, states } = run({ seconds: 120, packet: 45 });
+  expect(states.filter((s) => s.t > 31).every((s) => s.state === 'counting')).toBe(true);
+  // 12 breaths/min, counting from 30 s: about 18 breaths in 90 s, never a double
+  expect(counted.length).toBeGreaterThanOrEqual(16);
+  expect(counted.length).toBeLessThanOrEqual(19);
+});
+
+test('packets 1.5 s apart: a 6 s dropout still pauses and says so', () => {
+  const { at } = run({ seconds: 120, packet: 45, gap: [60, 66] });
+  expect(at(65).state).toBe('paused');
+  expect(at(65).reason).toContain(STALE_REASON);
+  expect(at(75).state).toBe('counting');
 });

@@ -66,7 +66,8 @@ Also works on Linux x64 (glibc 2.35+, e.g. Ubuntu 22.04+) with the same commands
    trace's recent range. It does not use the per-sample `stable` flag.
 5. **Waits, and says why** ([`hold-gate.ts`](src/renderer/hold-gate.ts)):
    the count pauses on any SDK validation status other than `kOk` (no face,
-   too dark, too much movement, …), when no trace samples arrive for 1 second,
+   too dark, too much movement, …), when no trace samples arrive for longer than usual (3x the recent gap between
+   packets, at least 1 second; the SDK docs do not say how often packets come),
    and when the trace jumps far more than a breath does (2.5 times the recent
    breath range within 0.3 s, as when you turn your shoulders or lean in). A
    breath is only released 0.5 s after it is seen, so the start of a jump is
@@ -162,21 +163,26 @@ On Linux run it under a virtual display: `xvfb-run -a npm test`.
   1-second dropout and shoulder-turn spikes (turn and back, turn that stays, a
   quick twitch, leaning back) all pause the count with a reason, nothing counts
   during the spike or the ~3 s skip after it, and a spike never adds a breath;
-  slow drift and a deep sigh do not trigger a pause.
+  slow drift and a deep sigh do not trigger a pause; packets 1.5 s apart never
+  pause and still count one step per breath, while a 6 s dropout still pauses.
 - [`tests/breath-counter.spec.ts`](tests/breath-counter.spec.ts): the peak
   detector across rates, flat signals, drift, changing depth and irregular pace.
 - [`tests/app.e2e.spec.ts`](tests/app.e2e.spec.ts): the whole Electron app in
   mock mode with [Playwright](https://playwright.dev/docs/api/class-electron):
   the SIMULATED SIGNAL banner, the consent screen's text, no camera request
   before consent, a full 3-breaths-each-side hold with a lost signal and the
-  skip after it, a spike and a dropout, and **Stop** ending the stream.
+  skip after it, a spike and a dropout, **Stop** ending the stream, and clear
+  messages (camera off) when the SDK reports a used-up allowance (error 4) or
+  stops on its own (error 14 then `kError`); these errors are simulated.
 - [`tests/real-mode.e2e.spec.ts`](tests/real-mode.e2e.spec.ts): real mode with
   no key: the SDK's native bridge loads, the key field appears, a saved key is
   never stored as plain text, and the real consent screen shows the notice.
 - With `SMARTSPECTRA_API_KEY` set, [`tests/real-sdk.e2e.spec.ts`](tests/real-sdk.e2e.spec.ts)
-  runs the real app and SDK on Chromium's test-pattern camera (no person) and
-  `npm run smoke:sdk` runs the SDK on blank frames. Both skip without a key;
-  CI runs without one.
+  runs the real app and SDK on Chromium's test-pattern camera (no person), and
+  the app with a deliberately wrong key (it must say the key was not accepted);
+  `npm run smoke:sdk` and `node scripts/sdk-probe.mjs <label> [seconds]` run
+  the SDK on blank frames and log every event (never the key). All skip or are
+  run by hand without a key; CI runs without one.
 
 [GitHub Actions](.github/workflows/ci.yml) runs the tests in mock mode on
 macOS arm64 and Ubuntu runners, with no API key.
@@ -191,8 +197,9 @@ src/renderer/breath-counter.ts breath detection on the chest trace
 src/renderer/hold-gate.ts      warm-up, pauses, jump detection, the skip after a pause
 src/renderer/source.ts         real SDK or mock, same interface
 src/renderer/mock-source.ts    SIMULATED SIGNAL generator
-src/renderer/reasons.ts        plain-language reasons for SDK validation codes
+src/renderer/reasons.ts        plain-language reasons for SDK validation and error codes
 scripts/sdk-smoke.mjs          real SDK on blank frames
+scripts/sdk-probe.mjs          real SDK on blank frames, logs every event (evidence runs)
 ```
 
 ## Credits

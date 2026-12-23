@@ -6,6 +6,7 @@ import { chime } from './chime';
 import { HoldGate } from './hold-gate';
 import { MockSource } from './mock-source';
 import { createSource, type VitalsSource } from './source';
+import { errorFor } from './reasons';
 
 interface Bridge {
   mode: 'real' | 'mock';
@@ -178,7 +179,16 @@ async function beginSession(): Promise<void> {
   // Event log for diagnosis: status codes and counts only, never reading values.
   let packets = 0;
   const log = (...a: unknown[]) => console.info('[five-breaths]', ...a);
-  source.on('processingStatus', (st) => log('processingStatus', st));
+  // kError (5) means the SDK has stopped measuring, even after an error it marks
+  // retryable (e.g. 14, frame rate too low): end the session and say why.
+  let lastError: { code: number; message: string } | null = null;
+  source.on('processingStatus', (st) => {
+    log('processingStatus', st);
+    if (st === 5 && !s.ended) {
+      const why = lastError ? errorFor(lastError.code, lastError.message) : 'The SDK stopped measuring.';
+      void endSession('Stopped.', `${why} Camera off.`);
+    }
+  });
   // (the SDK keeps one listener per event, so logging lives inside the handlers below)
 
   let lastCode: number | null = null;
@@ -190,7 +200,7 @@ async function beginSession(): Promise<void> {
   });
   source.on('metrics', (buf) => {
     if (s.ended) return;
-    if (++packets % 50 === 1) log('metrics packets', packets, 'count', s.count, 'gate', s.gate.view(clock()).state);
+    if (++packets % 50 === 1) log('metrics packets', packets, 'count', s.count, 'gate', s.gate.view(clock()).state, 'no-sample wait s', s.gate.staleSeconds().toFixed(2));
     const m = decodeMetrics(buf) as any;
     // Only the chest trace is requested and read; its `stable` flag is not used.
     const trace: TraceSample[] = (m.breathing?.upperTrace ?? []).map((x: any) => ({ t: tsSeconds(x.timestamp), v: x.value }));
@@ -201,8 +211,9 @@ async function beginSession(): Promise<void> {
   });
   source.on('error', (code, message, retryable) => {
     log('error', code, message, 'retryable', retryable);
+    lastError = { code, message };
     if (s.ended) return;
-    if (!retryable) void endSession('Stopped.', `The SDK reported an error (${code}): ${message}. Camera off.`);
+    if (!retryable) void endSession('Stopped.', `${errorFor(code, message)} Camera off.`);
     else setStatus(`Paused: ${message}`, 'waiting');
   });
 
@@ -210,7 +221,7 @@ async function beginSession(): Promise<void> {
     source.useMediaStream(stream);
     await source.start();
   } catch (err) {
-    await endSession('Could not start.', `${(err as Error).message}. Camera off.`);
+    await endSession('Could not start.', `${errorFor((err as any)?.code, (err as Error).message)} Camera off.`);
   }
 }
 

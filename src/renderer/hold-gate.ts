@@ -5,7 +5,9 @@
 // - Warm-up: Presage's measurement-quality page says the breathing waveforms
 //   need a 30 s analysis window before they are meaningful, so nothing counts
 //   for the first 30 s of trace.
-// - Pause on a bad validation status, on no trace samples for 1 s, and on a
+// - Pause on a bad validation status, on no trace samples for longer than
+//   max(1 s, 3x the median gap between recent packets) (Presage's docs do not
+//   say how often metrics packets arrive, so the wait follows what is seen), and on a
 //   jump far bigger than a breath (a shoulder turn, leaning in). The SDK's
 //   per-sample `stable` flag is not used.
 // - After the signal comes back, skip about 3 s before counting again, so a
@@ -54,6 +56,9 @@ export class HoldGate {
   private code = NO_STATUS;
   private firstSampleAt: number | null = null;
   private lastSampleAt = -Infinity;
+  /** Recent gaps between packets (arrival clock) and between trace timestamps across packets. */
+  private arrivalGaps: number[] = [];
+  private traceGaps: number[] = [];
   private lastT = -Infinity;
   private holdUntil = -Infinity;
   private holdReason = '';
@@ -102,7 +107,10 @@ export class HoldGate {
     if (this.code === NO_STATUS) this.code = OK;
     if (this.firstSampleAt === null) this.firstSampleAt = now;
     // A hole in the trace's own timestamps is a dropout even if packets kept coming.
-    if (Number.isFinite(this.lastT) && fresh[0].t - this.lastT > this.stale) this.restart(now);
+    const traceGap = fresh[0].t - this.lastT;
+    if (Number.isFinite(this.lastT) && traceGap > this.staleAfter(this.traceGaps)) this.restart(now);
+    else if (Number.isFinite(traceGap)) remember(this.traceGaps, traceGap);
+    if (Number.isFinite(this.lastSampleAt) && now - this.lastSampleAt <= this.staleAfter(this.arrivalGaps)) remember(this.arrivalGaps, now - this.lastSampleAt);
     this.lastSampleAt = now;
     this.sync(now);
 
@@ -158,11 +166,23 @@ export class HoldGate {
     return { state: 'counting', reason: '', secondsLeft: 0 };
   }
 
+  /** No-sample wait: at least `stale`, and 3x the median of the recent normal gaps. */
+  private staleAfter(gaps: number[]): number {
+    if (gaps.length < 3) return Math.max(this.stale, 2.5); // until the cadence is known, be lenient
+    const sorted = [...gaps].sort((a, b) => a - b);
+    return Math.max(this.stale, 3 * sorted[Math.floor(sorted.length / 2)]);
+  }
+
+  /** Current no-sample wait in seconds (for logs). */
+  staleSeconds(): number {
+    return this.staleAfter(this.arrivalGaps);
+  }
+
   private badReason(now: number): string | null {
     if (now < this.holdUntil) return this.holdReason;
     if (this.code !== OK && this.code !== NO_STATUS) return `Paused: ${reasonFor(this.code)}`;
     if (this.jump) return `Paused: ${MOVEMENT_REASON}`;
-    if (this.firstSampleAt !== null && now - this.lastSampleAt > this.stale) return `Paused: ${STALE_REASON}`;
+    if (this.firstSampleAt !== null && now - this.lastSampleAt > this.staleAfter(this.arrivalGaps)) return `Paused: ${STALE_REASON}`;
     return null;
   }
 
@@ -223,4 +243,9 @@ export class HoldGate {
     this.lastRange = hi - lo;
     return this.lastRange;
   }
+}
+
+function remember(list: number[], gap: number): void {
+  list.push(gap);
+  if (list.length > 20) list.shift();
 }

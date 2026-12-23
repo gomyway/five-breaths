@@ -57,6 +57,16 @@ export class MockSource implements VitalsSource {
   }
 
   /** Simulate a dropout: no trace samples for `seconds`. */
+  /** Test hook: report an SDK error the way the SDK does (e.g. 4 = kCreditExhausted). */
+  fail(code: number, message = 'simulated error', retryable = false): void {
+    this.emit('error', code, message, retryable);
+  }
+
+  /** Test hook: report a processing status (5 = kError: the SDK stopped). */
+  status(st: number): void {
+    this.emit('processingStatus', st);
+  }
+
   gap(seconds = 2): void {
     this.gapUntil = performance.now() + seconds * 1000;
   }

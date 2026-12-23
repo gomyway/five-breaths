@@ -24,3 +24,18 @@ const REASONS: Record<number, string> = {
 export function reasonFor(code: number): string {
   return REASONS[code] ?? `Waiting for a steady reading (code ${code}).`;
 }
+
+// Plain-language messages for SmartSpectraErrorCode values (see the SDK's index.d.ts).
+const ERRORS: Record<number, string> = {
+  2: 'Your SmartSpectra API key was not accepted. Check it on the Presage dashboard (Show API key, then Copy) and paste it again.',
+  4: 'Your SmartSpectra allowance is used up. Check your plan and remaining credits on the Presage dashboard.',
+  5: 'Could not reach Presage. Check your internet connection and try again.',
+  6: 'Presage had a server problem. Try again in a few minutes.',
+  7: 'The camera stopped sending frames. Close other camera apps and try again.',
+  13: 'Your SmartSpectra API key is not allowed to measure breathing. Check your plan on the Presage dashboard.',
+  14: 'The camera frame rate stayed too low. Close other camera apps and add light.',
+};
+
+export function errorFor(code: number | undefined, message: string): string {
+  return (code !== undefined && ERRORS[code]) || `The SDK reported an error${code !== undefined ? ` (${code})` : ''}: ${message}`;
+}
